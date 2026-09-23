@@ -741,8 +741,10 @@ jobs:
           fi
 
           VERSION="${{ steps.version.outputs.version }}"
-          RELEASE_NAME="${{ github.ref_name }}-${VERSION}"
+          REF_NAME="${{ github.ref_name }}"
+          RELEASE_NAME="${REF_NAME}-${VERSION}"
 
+          # Create ZIP
           ditto \
             -c \
             -k \
@@ -751,13 +753,58 @@ jobs:
             "$APP_PATH" \
             "portix-macos-${RELEASE_NAME}.zip"
 
+          echo "Created ZIP:"
           ls -lah "portix-macos-${RELEASE_NAME}.zip"
 
-      - name: Upload macOS desktop
+          # Create DMG
+          DMG_NAME="Portix-${VERSION}.dmg"
+          echo "Creating DMG: $DMG_NAME"
+
+          # Create staging directory
+          rm -rf dmg_staging
+          mkdir -p dmg_staging
+          cp -R "$APP_PATH" dmg_staging/
+
+          # Create DMG using hdiutil
+          hdiutil create \
+            -fs HFS+ \
+            -volname "Portix" \
+            -srcfolder dmg_staging \
+            -ov -format UDZO \
+            "$DMG_NAME"
+
+          echo "Created DMG:"
+          ls -lah "$DMG_NAME"
+
+          # Cleanup staging
+          rm -rf dmg_staging
+
+      - name: Calculate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          
+          # ZIP checksums
+          shasum -a 256 "portix-macos-${{ github.ref_name }}-${VERSION}.zip" > "portix-macos-${{ github.ref_name }}-${VERSION}.zip.sha256"
+          
+          # DMG checksums
+          shasum -a 256 "Portix-${VERSION}.dmg" > "Portix-${VERSION}.dmg.sha256"
+
+      - name: Upload macOS desktop (ZIP)
         uses: actions/upload-artifact@v7
         with:
-          name: portix-macos-${{ github.ref_name }}-${{ steps.version.outputs.version }}
+          name: portix-macos-${{ github.ref_name }}-${{ steps.version.outputs.version }}-zip
           path: portix-macos-${{ github.ref_name }}-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v7
+        with:
+          name: portix-macos-${{ github.ref_name }}-${{ steps.version.outputs.version }}-dmg
+          path: |
+            Portix-${{ steps.version.outputs.version }}.dmg
+            Portix-${{ steps.version.outputs.version }}.dmg.sha256
           if-no-files-found: error
 
   # ==========================================================================
@@ -1472,6 +1519,8 @@ jobs:
             artifacts/**/*.zip
             artifacts/**/*.tar.gz
             artifacts/**/*.deb
+            Portix-*.dmg
+            Portix-*.dmg.sha256
           fail_on_unmatched_files: false
 
   # ==========================================================================
